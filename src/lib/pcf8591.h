@@ -6,5 +6,7 @@ class PCF8591{
     void begin();
     void readSensors(unsigned char * values);
   private:
+    int dataPin;
+    int clockPin;
     unsigned char address;
 };

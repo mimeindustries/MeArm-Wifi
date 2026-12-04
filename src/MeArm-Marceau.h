@@ -4,17 +4,30 @@
 #include "lib/MeArmServo.h"
 #include "lib/pcf8591.h"
 #include "lib/Discovery.h"
-#include <ESP8266WiFi.h>
-#include <ESP8266httpUpdate.h>
-#include <Marceau.h>
+#include <Marceau.h>   // includes the board's WiFi library
+#ifdef ESP8266
+  // Over-the-air updates (updateFirmware / updateUI) are ESP8266 only
+  #include <ESP8266httpUpdate.h>
+#endif
 
+// Supported boards: the MeArm WiFi board (ESP8266), and the Raspberry Pi
+// Pico W / Pico 2 W (arduino-pico core). The servo pins are GPIO numbers, and
+// any GPIO works on a Pico.
 #define MEARM_DEFAULT_BASE_PIN 16
 #define MEARM_DEFAULT_RIGHT_PIN 12
 #define MEARM_DEFAULT_LEFT_PIN 14
 #define MEARM_DEFAULT_GRIP_PIN 13
 
-#define I2C_DATA 0u
-#define I2C_CLOCK 2u
+// The joystick ADC (PCF8591) is on I2C.
+#ifdef ARDUINO_ARCH_RP2040
+  // Pico: GP4 / GP5 are I2C0's default pins (Wire). ESP8266's 0 and 2 can't
+  // be used: on the RP2040/RP2350 they belong to different I2C blocks.
+  #define I2C_DATA 4u
+  #define I2C_CLOCK 5u
+#else
+  #define I2C_DATA 0u
+  #define I2C_CLOCK 2u
+#endif
 #define PCF8591_ADDRESS B1001000
 
 #define JOYSTICK_THRESHOLD 0.3f

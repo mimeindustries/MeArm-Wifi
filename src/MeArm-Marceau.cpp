@@ -1,4 +1,13 @@
 #include "MeArm-Marceau.h"
+#if defined(ESP32)
+  #if __has_include("esp_mac.h")
+    #include "esp_mac.h"
+  #else
+    #include "esp_system.h"
+  #endif
+#elif defined(ARDUINO_ARCH_RP2040)
+  #include <pico/unique_id.h>
+#endif
 
 PCF8591 adc(I2C_DATA, I2C_CLOCK, PCF8591_ADDRESS);
 // Number of MeArm commands registered below (Marceau adds its own on top)
@@ -32,8 +41,20 @@ MeArm::MeArm(){
 }
 
 void MeArm::generateAPName(char * name){
-  uint8_t mac[6];
+  uint8_t mac[6] = {0};
+#if defined(ESP32)
+  // The WiFi driver isn't running yet, so read the MAC from eFuse
+  esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
+#elif defined(ARDUINO_ARCH_RP2040)
+  // The AP's MAC reads as zero until the AP is running, so use the last
+  // bytes of the board's unique ID (as Marceau does for its default name)
+  pico_unique_board_id_t id;
+  pico_get_unique_board_id(&id);
+  mac[4] = id.id[PICO_UNIQUE_BOARD_ID_SIZE_BYTES - 2];
+  mac[5] = id.id[PICO_UNIQUE_BOARD_ID_SIZE_BYTES - 1];
+#else
   WiFi.softAPmacAddress(mac);
+#endif
   sprintf(name, "MeArm-%02X%02X", mac[4], mac[5]);
 }
 
@@ -41,6 +62,7 @@ void MeArm::begin(){
   static char defaultAPName[11];
   generateAPName(defaultAPName);
   setupServos();
+  adc.begin();
   Serial.begin(230400);
   marcel.enableSerial(Serial);
   marcel.setDefaultAPName(defaultAPName);
@@ -251,6 +273,13 @@ void MeArm::updateUI(){
   }
 }
 
+#else
+// Over-the-air updates aren't available on this board (the commands aren't
+// registered), so there's nothing to download.
+void MeArm::updateFirmware(){}
+void MeArm::updateUI(){}
+#endif //ESP8266
+
 void MeArm::updateHandler(){
   if(_updateFWflag){
     _updateFWflag = false;
@@ -261,7 +290,6 @@ void MeArm::updateHandler(){
     updateUI();
   }
 }
-#endif //ESP8266
 
 // arg: {"base":90, "right":45, "left":60, "grip":0, "duration":1000}
 // Every key is optional; joints that are left out don't move. Without

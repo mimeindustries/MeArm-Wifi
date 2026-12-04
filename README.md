@@ -168,6 +168,26 @@ moment. The command reports complete when the move finishes.
     `me-no-dev` version.
   - **Async TCP** by ESP32Async. Marceau lists it as a dependency; it is only used on ESP32.
 
+### Raspberry Pi Pico W / Pico 2 W
+
+The library also builds for a Raspberry Pi Pico W or Pico 2 W wired up as a MeArm controller:
+
+- **Board package:** Earle Philhower's [arduino-pico](https://github.com/earlephilhower/arduino-pico). Add
+  `https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json` under
+  **File → Preferences → Additional boards manager URLs**, then install "Raspberry Pi Pico/RP2040/RP2350" in
+  Boards Manager. Select **Raspberry Pi Pico 2 W** (or Pico W).
+- **Libraries:** Marceau 1.1.0 or later, ESP Async WebServer and **RPAsyncTCP** (1.3.2 or later) instead of
+  ESP Async TCP. The Servo and Wire libraries come with the board package.
+- **Flash Size:** a layout with a filesystem of at least 1MB, e.g. `4MB (Sketch: 2MB, FS: 2MB)`. Use the same
+  setting for the LittleFS upload.
+- **Wiring:** the servos use the same GPIO numbers as the WiFi board (base GP16, right GP12, left GP14, grip
+  GP13). The joystick ADC (PCF8591) goes on **GP4 (SDA) and GP5 (SCL)**, because GPIO0/GPIO2 can't be used as an
+  I²C pair on the Pico. If no ADC answers, the joysticks read as centred, so the arm doesn't move by itself.
+- **Not available on the Pico:** `updateFirmware` and `updateUI` (over-the-air updates). Upload new firmware
+  and data over USB instead.
+- The access point, `MeArm-XXXX` name (from the board's unique ID), `http://192.168.4.1/` and WebSocket port 8899
+  are the same as on the WiFi board.
+
 ## Setup
 
 ### 1. Build and upload the firmware

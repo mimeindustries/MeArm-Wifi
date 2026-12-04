@@ -1,6 +1,11 @@
-#ifdef ESP8266
 #include "Discovery.h"
-#include <ESPAsyncTCP.h>
+#if defined(ESP8266)
+  #include <ESPAsyncTCP.h>
+#elif defined(ESP32)
+  #include <AsyncTCP.h>
+#elif defined(ARDUINO_ARCH_RP2040)
+  #include <RPAsyncTCP.h>   // same AsyncClient API as ESPAsyncTCP
+#endif
 
 static char httpStr[160];
 static AsyncClient *discoveryClient = nullptr;
@@ -50,5 +55,3 @@ void send_discovery_request(uint32_t ip, const char *name, const char *type) {
     discoveryCleanup(c);
   }
 }
-
-#endif
