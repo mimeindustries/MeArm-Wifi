@@ -8,5 +8,6 @@ class PCF8591{
   private:
     int dataPin;
     int clockPin;
+    TwoWire *bus;   // Wire, or Wire1 for pins on the Pico's second I2C block
     unsigned char address;
 };

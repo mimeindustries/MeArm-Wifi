@@ -26,10 +26,10 @@
 
 // The joystick ADC (PCF8591) is on I2C.
 #ifdef ARDUINO_ARCH_RP2040
-  // Pico: GP4 / GP5 are I2C0's default pins (Wire). ESP8266's 0 and 2 can't
-  // be used: on the RP2040/RP2350 they belong to different I2C blocks.
-  #define I2C_DATA 4u
-  #define I2C_CLOCK 5u
+  // Pico MeArm: SDA on GP10, SCL on GP11 (the Pico's I2C1 block, i.e. Wire1;
+  // pcf8591.cpp picks the bus from the pins)
+  #define I2C_DATA 10u
+  #define I2C_CLOCK 11u
 #else
   #define I2C_DATA 0u
   #define I2C_CLOCK 2u

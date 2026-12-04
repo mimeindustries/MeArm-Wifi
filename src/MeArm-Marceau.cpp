@@ -62,8 +62,8 @@ void MeArm::begin(){
   static char defaultAPName[11];
   generateAPName(defaultAPName);
   setupServos();
-  adc.begin();
   Serial.begin(230400);
+  adc.begin();
   marcel.enableSerial(Serial);
   marcel.setDefaultAPName(defaultAPName);
   marcel.setHostname("local.mearm.com");

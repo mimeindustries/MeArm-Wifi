@@ -180,8 +180,7 @@ The library also builds for a Raspberry Pi Pico W or Pico 2 W wired up as a MeAr
   ESP Async TCP. The Servo and Wire libraries come with the board package.
 - **Flash Size:** a layout with a filesystem of at least 1MB, e.g. `4MB (Sketch: 2MB, FS: 2MB)`. Use the same
   setting for the LittleFS upload.
-- **Wiring:** the servos are on base GP6, left GP7, right GP8 and grip (claw) GP9. The joystick ADC (PCF8591) goes on **GP4 (SDA) and GP5 (SCL)**, because GPIO0/GPIO2 can't be used as an
-  I²C pair on the Pico. If no ADC answers, the joysticks read as centred, so the arm doesn't move by itself.
+- **Wiring:** the servos are on base GP6, left GP7, right GP8 and grip (claw) GP9. The joystick ADC (PCF8591) goes on **GP10 (SDA) and GP11 (SCL)**, the Pico's second I²C bus (`Wire1`). If no ADC answers, the joysticks read as centred, so the arm doesn't move by itself.
 - **Not available on the Pico:** `updateFirmware` and `updateUI` (over-the-air updates). Upload new firmware
   and data over USB instead.
 - The access point, `MeArm-XXXX` name (from the board's unique ID), `http://192.168.4.1/` and WebSocket port 8899
