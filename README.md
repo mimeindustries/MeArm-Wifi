@@ -38,12 +38,12 @@ web server, the WebSocket connection and the JSON command interpreter.
 
 ### Default servo pins
 
-| Servo | GPIO |
-|-------|------|
-| Base  | 16   |
-| Right | 12   |
-| Left  | 14   |
-| Grip  | 13   |
+| Servo | GPIO (WiFi board) | GPIO (Pico W / Pico 2 W) |
+|-------|-------------------|--------------------------|
+| Base  | 16                | 6                        |
+| Right | 12                | 8                        |
+| Left  | 14                | 7                        |
+| Grip  | 13                | 9                        |
 
 Change them with `meArm.setServoPins(base, right, left, grip)` before `meArm.begin()`.
 
@@ -180,8 +180,7 @@ The library also builds for a Raspberry Pi Pico W or Pico 2 W wired up as a MeAr
   ESP Async TCP. The Servo and Wire libraries come with the board package.
 - **Flash Size:** a layout with a filesystem of at least 1MB, e.g. `4MB (Sketch: 2MB, FS: 2MB)`. Use the same
   setting for the LittleFS upload.
-- **Wiring:** the servos use the same GPIO numbers as the WiFi board (base GP16, right GP12, left GP14, grip
-  GP13). The joystick ADC (PCF8591) goes on **GP4 (SDA) and GP5 (SCL)**, because GPIO0/GPIO2 can't be used as an
+- **Wiring:** the servos are on base GP6, left GP7, right GP8 and grip (claw) GP9. The joystick ADC (PCF8591) goes on **GP4 (SDA) and GP5 (SCL)**, because GPIO0/GPIO2 can't be used as an
   I²C pair on the Pico. If no ADC answers, the joysticks read as centred, so the arm doesn't move by itself.
 - **Not available on the Pico:** `updateFirmware` and `updateUI` (over-the-air updates). Upload new firmware
   and data over USB instead.

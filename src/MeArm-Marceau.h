@@ -11,12 +11,18 @@
 #endif
 
 // Supported boards: the MeArm WiFi board (ESP8266), and the Raspberry Pi
-// Pico W / Pico 2 W (arduino-pico core). The servo pins are GPIO numbers, and
-// any GPIO works on a Pico.
-#define MEARM_DEFAULT_BASE_PIN 16
-#define MEARM_DEFAULT_RIGHT_PIN 12
-#define MEARM_DEFAULT_LEFT_PIN 14
-#define MEARM_DEFAULT_GRIP_PIN 13
+// Pico W / Pico 2 W (arduino-pico core). The servo pins are GPIO numbers.
+#ifdef ARDUINO_ARCH_RP2040
+  #define MEARM_DEFAULT_BASE_PIN 6
+  #define MEARM_DEFAULT_LEFT_PIN 7
+  #define MEARM_DEFAULT_RIGHT_PIN 8
+  #define MEARM_DEFAULT_GRIP_PIN 9
+#else
+  #define MEARM_DEFAULT_BASE_PIN 16
+  #define MEARM_DEFAULT_RIGHT_PIN 12
+  #define MEARM_DEFAULT_LEFT_PIN 14
+  #define MEARM_DEFAULT_GRIP_PIN 13
+#endif
 
 // The joystick ADC (PCF8591) is on I2C.
 #ifdef ARDUINO_ARCH_RP2040
