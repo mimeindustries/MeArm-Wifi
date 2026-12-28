@@ -38,12 +38,12 @@ web server, the WebSocket connection and the JSON command interpreter.
 
 ### Default servo pins
 
-| Servo | GPIO |
-|-------|------|
-| Base  | 16   |
-| Right | 12   |
-| Left  | 14   |
-| Grip  | 13   |
+| Servo | GPIO (WiFi board) | GPIO (Pico W / Pico 2 W) |
+|-------|-------------------|--------------------------|
+| Base  | 16                | 6                        |
+| Right | 12                | 8                        |
+| Left  | 14                | 7                        |
+| Grip  | 13                | 9                        |
 
 Change them with `meArm.setServoPins(base, right, left, grip)` before `meArm.begin()`.
 
@@ -150,6 +150,9 @@ moment. The command reports complete when the move finishes.
   Every key is optional. Joints you leave out stay where they are. Without `duration`, the joint with the
   furthest to go sets the time.
 - **`stop`** halts a smooth move where it is.
+- **`pause`** holds the arm part way through a move, and **`resume`** carries on from there. Moves that arrive while
+  it's paused wait. If the page that paused it is closed, the move is dropped.
+- **Decimals.** Angles can have decimals, e.g. `45.5`.
 - **Joysticks** still move the servos directly. Using them cancels any smooth move that's running.
 - **From a sketch,** call `meArm.base.smoothMoveTo(angle, durationMs)` or
   `meArm.smoothMoveJointsTo(base, right, left, grip, durationMs)`. Use `NAN` for a joint you don't want to
@@ -168,6 +171,28 @@ moment. The command reports complete when the move finishes.
     `me-no-dev` version.
   - **Async TCP** by ESP32Async. Marceau lists it as a dependency; it is only used on ESP32.
 
+### Raspberry Pi Pico W / Pico 2 W
+
+The library also builds for a Raspberry Pi Pico W or Pico 2 W on a
+[MeArm Pico board](https://github.com/MeArm/mearm-pico). Use the **MeArm-Pico-W** example, which has all of the apps
+inside the sketch, so there's nothing to upload to the filesystem. It needs a W board, because the others don't have WiFi.
+
+- **Board package:** Earle Philhower's [arduino-pico](https://github.com/earlephilhower/arduino-pico). Add
+  `https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json` under
+  **File → Preferences → Additional boards manager URLs**, then install "Raspberry Pi Pico/RP2040/RP2350" in
+  Boards Manager. Select **Raspberry Pi Pico 2 W** (or Pico W).
+- **Libraries:** Marceau 1.1.0 or later, ESP Async WebServer and **RPAsyncTCP** (1.3.2 or later) instead of
+  ESP Async TCP. The Servo and Wire libraries come with the board package.
+- **Flash Size:** `2MB (no FS)` on a Pico W or `4MB (no FS)` on a Pico 2 W. The sketch is about 1.6MB.
+- **Installing it without the IDE:** **Sketch → Export Compiled Binary** makes a `.uf2` file. Hold the BOOTSEL button
+  while plugging the Pico in, and copy the file onto the drive that appears. Each kind of Pico needs its own file.
+- **Joint limits:** these are the ones from [mearm-pico](https://github.com/MeArm/mearm-pico), e.g. 80–170° for the claw.
+- **Wiring:** the servos are on base GP6, left GP7, right GP8 and grip (claw) GP9. The joystick ADC (PCF8591) goes on **GP10 (SDA) and GP11 (SCL)**, the Pico's second I²C bus (`Wire1`). If no ADC answers, the joysticks read as centred, so the arm doesn't move by itself.
+- **Not available on the Pico:** `updateFirmware` and `updateUI` (over-the-air updates). Upload new firmware
+  over USB instead.
+- The access point, `MeArm-XXXX` name (from the board's unique ID), `http://192.168.4.1/` and WebSocket port 8899
+  are the same as on the WiFi board.
+
 ## Setup
 
 ### 1. Build and upload the firmware
@@ -175,8 +200,8 @@ moment. The command reports complete when the move finishes.
 1. Open the example: **File → Examples → MeArm → MeArm-WiFi**. Then **File → Save As** to a normal sketch
    folder, so the sketch has its `data` folder next to it.
 2. Select your ESP8266 board and port.
-3. Set **Tools → Flash Size** to a layout with a filesystem partition big enough for the apps (about 860 KB),
-   e.g. `4MB (FS:2MB OTA:~1019KB)`.
+3. Set **Tools → Flash Size** to a layout with a filesystem partition big enough for the apps (about 1.3 MB),
+   e.g. `4MB (FS:2MB OTA:~1019KB)`. They don't fit in the 1MB filesystem.
 4. Upload as normal.
 
 ### 2. Upload the app files to the filesystem (LittleFS)
@@ -248,11 +273,25 @@ alone:
 npm run build:mearm-wifi -- --out <path-to>/MeArm-WiFi
 ```
 
+For the Pico example, which has everything in one file:
+
+```bash
+npm run build:mearm-wifi -- --embed --out <path-to>/MeArm-Pico-W/src
+```
+
 The MeArm-specific parts (`index.html`, `apps.json`, and each app's start-up code) are in `src/mearm-wifi/`
 in mime-app-libs. Which source files go into each output file is set at the top of `tools/build-ui.js`.
 
 For an over-the-air UI update, build `ui-latest.bin` from the new `data/` folder with `mklittlefs` (see
 [Known issues](#known-issues)).
+
+## Tests
+
+```bash
+sh test/run.sh
+```
+
+runs the firmware with simulated servos on your computer. It needs `g++`.
 
 ## Updates and fixes (2026)
 
@@ -296,6 +335,10 @@ These changes bring the library up to date with ESP8266 core 3.x and the current
 - **Settable joint limits.** Set them with `setLimits` / `getLimits` or `setLimits()` in a sketch (see
   [Joint limits](#joint-limits)). They're saved in EEPROM, and `resetLimits` restores the defaults.
   Marceau's command table was raised to 17 to make room.
+- **Pause works.** `pause` and `resume` used to be accepted but ignored, so programs carried on.
+- **Decimal angles** in `moveBaseTo`, `moveRightTo`, `moveLeftTo` and `moveGripTo`. An angle that isn't a number is ignored.
+- **Page caching.** Browsers keep the pages that are built into the sketch, instead of downloading them again for each app.
+- **New apps** from mime-app-libs, with Blockly 13.5, Snap! 12.4 and Python 3.7. They need the 2MB filesystem on the WiFi board.
 - **PCF8591 warning fixed.** `Wire.requestFrom()` was ambiguous on core 3.x. The arguments are now cast to
   `uint8_t`.
 

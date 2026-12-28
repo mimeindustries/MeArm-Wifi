@@ -49,6 +49,8 @@ class MeArmServo{
     void moveByDegrees(float);
     void moveByPercent(float);
     void stop();                                     // stop a smooth move where it is
+    void pause();                                    // hold a smooth move part way through
+    void resume();
     void update();                                   // call every loop to run smooth moves
     void setSpeed(float msPerDegree);
     void setIdleTimeout(unsigned long ms);           // 0 = never time out
@@ -73,6 +75,8 @@ class MeArmServo{
     bool positionKnown;
     // smooth move state
     bool _moving;
+    bool _paused;
+    unsigned long pausedAt;
     float startAngle;
     float targetAngle;
     unsigned long moveStart;
