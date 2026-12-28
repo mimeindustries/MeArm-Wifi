@@ -5,6 +5,8 @@ MeArmServo::MeArmServo(){
   readyTime = 0;
   positionKnown = false;
   _moving = false;
+  _paused = false;
+  pausedAt = 0;
   msPerDegree = MEARM_SMOOTH_MS_PER_DEGREE;
   lastPulse = -1;
   _pin = -1;
@@ -184,6 +186,7 @@ void MeArmServo::smoothMoveTo(float angle, unsigned long durationMs){
   targetAngle = target;
   moveStart = millis();
   moveDuration = durationMs;
+  pausedAt = moveStart;   // if it's paused then this waits to start
   _moving = true;
 }
 
@@ -197,7 +200,7 @@ bool MeArmServo::attached(){
 }
 
 void MeArmServo::update(){
-  if(!_moving){
+  if(!_moving || _paused){
     // Idle timeout: stop pulsing a servo that hasn't been moved for a while.
     // Note detach() blocks for one 20ms servo frame on ESP8266.
     if(_attached && idleTimeout && _pin >= 0 && millis() - lastActive >= idleTimeout){
@@ -218,6 +221,19 @@ void MeArmServo::update(){
   // are both zero at the start and end, so there is no jerk on the arm.
   float s = t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
   writeAngle(startAngle + (targetAngle - startAngle) * s);
+}
+
+void MeArmServo::pause(){
+  if(_paused) return;
+  _paused = true;
+  pausedAt = millis();
+}
+
+// Carry on from the same point in the move
+void MeArmServo::resume(){
+  if(!_paused) return;
+  _paused = false;
+  moveStart += millis() - pausedAt;
 }
 
 void MeArmServo::stop(){

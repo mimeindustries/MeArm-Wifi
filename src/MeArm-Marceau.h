@@ -43,7 +43,7 @@
 #define GRIP_SERVO 2
 #define LEFT_SERVO 3
 
-#define VERSION "2.0.0"
+#define VERSION "2.1.0"
 
 // Joint limits saved in Marceau's device settings area. Raise the version
 // if the layout of MeArmSavedLimits changes.
@@ -61,7 +61,8 @@ static void _moveLeftTo(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject 
 static void _moveGripTo(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &output);
 static void _getServoState(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &output);
 static void _version(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &output);
-static void _empty(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &output);
+static void _pause(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &output);
+static void _resume(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &output);
 static void _stop(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &output);
 static void _setLimits(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &output);
 static void _getLimits(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &output);
@@ -87,6 +88,8 @@ class MeArm {
     static MeArm * mainInstance;
     void smoothMoveJointsTo(float base, float right, float left, float grip, unsigned long durationMs = 0);
     void stop();
+    void pause();           // hold the arm part way through a move, until resume() or stop()
+    void resume();
     void getLimits(ArduinoJson::JsonObject &output);
     bool saveLimits();      // store the current joint limits in EEPROM
     bool loadLimits();      // apply saved limits; false if none are saved
@@ -103,6 +106,9 @@ class MeArm {
     int leftPin;
     int gripPin;
     long nextDiscovery = 0;
+    bool paused = false;
+    bool pausedFromBrowser = false;
+    void checkPause();
     void joystickControl();
     void checkDone();
     void setupServos();

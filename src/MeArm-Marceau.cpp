@@ -1,4 +1,5 @@
 #include "MeArm-Marceau.h"
+#include "lib/WebCache.h"
 #if defined(ESP32)
   #if __has_include("esp_mac.h")
     #include "esp_mac.h"
@@ -28,8 +29,8 @@ MeArm::MeArm(){
   marcel.addCmd("closeGrip",        _closeGrip,       false);
   marcel.addCmd("getServoState",    _getServoState,    true);
   marcel.addCmd("version",          _version,          true);
-  marcel.addCmd("pause",            _empty,            true);
-  marcel.addCmd("resume",           _empty,            true);
+  marcel.addCmd("pause",            _pause,            true);
+  marcel.addCmd("resume",           _resume,            true);
   marcel.addCmd("stop",             _stop,             true);
   marcel.addCmd("setLimits",        _setLimits,        true);
   marcel.addCmd("getLimits",        _getLimits,        true);
@@ -67,6 +68,7 @@ void MeArm::begin(){
   marcel.enableSerial(Serial);
   marcel.setDefaultAPName(defaultAPName);
   marcel.setHostname("local.mearm.com");
+  beginWebCache();
   marcel.enableWifi();
   marcel.reserveDeviceSettings(sizeof(MeArmSavedLimits) + 3);
   marcel.begin();
@@ -79,6 +81,7 @@ void MeArm::begin(){
 
 void MeArm::loop(){
   marcel.loop();
+  checkPause();
   base.update();
   right.update();
   left.update();
@@ -119,7 +122,35 @@ void MeArm::joystickControl(){
   }
 }
 
+// Hold the arm where it is, part way through a move if there is one, until
+// resume(). Moves that arrive while it's paused wait as well.
+void MeArm::pause(){
+  if(paused) return;
+  paused = true;
+  pausedFromBrowser = MarceauWebSocket::hasClients();
+  base.pause();
+  right.pause();
+  left.pause();
+  grip.pause();
+}
+
+void MeArm::resume(){
+  if(!paused) return;
+  paused = false;
+  base.resume();
+  right.resume();
+  left.resume();
+  grip.resume();
+}
+
+// If the page which paused the arm has gone then nobody is going to resume
+// it, and the arm would ignore the next page
+void MeArm::checkPause(){
+  if(paused && pausedFromBrowser && !MarceauWebSocket::hasClients()) stop();
+}
+
 void MeArm::checkDone(){
+  if(paused) return;
   if(base.ready() && right.ready() && left.ready() && grip.ready()){
     marcel.cmdComplete();
   }
@@ -177,10 +208,12 @@ void MeArm::smoothMoveJointsTo(float baseAngle, float rightAngle, float leftAngl
 }
 
 void MeArm::stop(){
+  // Forget the move first, so that it doesn't carry on
   base.stop();
   right.stop();
   left.stop();
   grip.stop();
+  resume();
 }
 
 void MeArm::getLimits(ArduinoJson::JsonObject &output){
@@ -236,12 +269,22 @@ void MeArm::resetLimits(){
 // setReversed(true) before begin() makes a joint's commanded angles run the
 // other way: commanded angle = offset - servo angle.
 void MeArm::setupServos(){
+#ifdef ARDUINO_ARCH_RP2040
+  // The same limits as the MicroPython firmware for the MeArm Pico board
+  // (https://github.com/MeArm/mearm-pico). The offsets match the WiFi board.
+  base.begin(basePin, 1, 179, 90);
+  right.setReversed(true);
+  right.begin(rightPin, 30, 130, 180);
+  left.begin(leftPin, 35, 170, 20);
+  grip.begin(gripPin, 80, 170, 0);
+#else
   base.begin(basePin, 0, 180, 90);
   // Reversed: servo 180 (parallel to the ground) is 0, servo 30 is 150
   right.setReversed(true);
   right.begin(rightPin, 30, 180, 180);
   left.begin(leftPin, 20, 135, 20);
   grip.begin(gripPin, 0, 180, 0);
+#endif
 }
 
 void MeArm::getServoState(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &output){
@@ -318,20 +361,30 @@ static void _closeGrip(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &
   MeArm::mainInstance->grip.smoothMoveTo(MeArm::mainInstance->grip.getMaxAngle());
 }
 
+// The angle for a single joint, which can have decimals. NAN if it's missing
+// or isn't a number, and then the joint doesn't move.
+static float _angleArg(ArduinoJson::JsonObject &input){
+  const char *arg = input["arg"].asString();
+  if(!arg) return NAN;
+  char *end;
+  float angle = strtod(arg, &end);
+  return end == arg || !isfinite(angle) ? NAN : angle;
+}
+
 static void _moveBaseTo(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &output){
-  MeArm::mainInstance->base.smoothMoveTo(atoi(input["arg"].asString()));
+  MeArm::mainInstance->smoothMoveJointsTo(_angleArg(input), NAN, NAN, NAN);
 }
 
 static void _moveRightTo(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &output){
-  MeArm::mainInstance->right.smoothMoveTo(atoi(input["arg"].asString()));
+  MeArm::mainInstance->smoothMoveJointsTo(NAN, _angleArg(input), NAN, NAN);
 }
 
 static void _moveLeftTo(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &output){
-  MeArm::mainInstance->left.smoothMoveTo(atoi(input["arg"].asString()));
+  MeArm::mainInstance->smoothMoveJointsTo(NAN, NAN, _angleArg(input), NAN);
 }
 
 static void _moveGripTo(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &output){
-  MeArm::mainInstance->grip.smoothMoveTo(atoi(input["arg"].asString()));
+  MeArm::mainInstance->smoothMoveJointsTo(NAN, NAN, NAN, _angleArg(input));
 }
 
 static void _getServoState(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &output){
@@ -342,7 +395,12 @@ static void _version(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &ou
   output["msg"] = VERSION;
 }
 
-static void _empty(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &output){
+static void _pause(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &output){
+  MeArm::mainInstance->pause();
+}
+
+static void _resume(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &output){
+  MeArm::mainInstance->resume();
 }
 
 static void _stop(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &output){
