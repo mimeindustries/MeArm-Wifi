@@ -10,6 +10,8 @@ MockUpdate ESPhttpUpdate;
 MockWiFi WiFi;
 bool mockClients = true, mockBusy = false;
 std::string mockSaved;
+int mockSavedVersion = 0;
+uint16_t mockReserved = 0;
 std::map<std::string, MockCmd> &mockCmds(){ static std::map<std::string, MockCmd> cmds; return cmds; }
 void beginWebCache(){}
 void send_discovery_request(uint32_t, const char *, const char *){}
@@ -31,6 +33,84 @@ void send(const char *cmd, const char *arg = NULL){ JsonObject in; if(arg) in["a
 int finish(){
   for(int i = 0; i < 20000; i++){ if(!mockBusy) return i; run(1); }
   return -1;
+}
+
+// The pulses that a servo is getting
+int pulse(int pin){ return mockServos().at(pin)->pulse; }
+bool on(int pin){ return mockServos().at(pin)->on; }
+void calibrate(const char *joint, double zero, double perDegree, bool save = true){
+  JsonObject in, &arg = in.createNestedObject("arg"), &j = arg.createNestedObject(joint);
+  j["zero"] = zero; j["perDegree"] = perDegree;
+  if(!save) arg["save"] = 0.0;
+  send("setCalibration", in);
+}
+void limit(const char *joint, double min, double max){
+  JsonObject in, &arg = in.createNestedObject("arg"), &j = arg.createNestedObject(joint);
+  j["min"] = min; j["max"] = max;
+  send("setLimits", in);
+}
+
+void calibrationTests(){
+  const int basePin = MEARM_DEFAULT_BASE_PIN, rightPin = MEARM_DEFAULT_RIGHT_PIN, leftPin = MEARM_DEFAULT_LEFT_PIN;
+  const float same = 2000 / 180.0f;
+  send("resetLimits");
+  check(near(arm.base.getZeroUs(), 1500) && near(arm.base.getUsPerDegree(), same), "uncalibrated base");
+  check(near(arm.right.getZeroUs(), 2500) && near(arm.right.getUsPerDegree(), -same), "and right, which is reversed");
+  float baseMax = arm.base.getTravelMax(), rightMin = arm.right.getTravelMin(), rightMax = arm.right.getTravelMax();
+
+  // The horn is 6 degrees out, and the servo turns less than it should
+  send("moveBaseTo", "0"); finish();
+  calibrate("base", 1560, 10.5);
+  check(pulse(basePin) == 1500 && near(arm.base.getCurrentAngle(), -60 / 10.5), "calibrating doesn't move it, but changes what its angle is");
+  send("moveBaseTo", "45"); finish();
+  check(abs(pulse(basePin) - 2033) <= 1, "then moves go to the calibrated place");
+  check(near(arm.base.getZeroUs(), 1560) && near(arm.base.getUsPerDegree(), 10.5), "the calibration is reported");
+
+  send("moveRightTo", "90"); finish();
+  calibrate("right", 2450, -11);
+  send("moveRightTo", "100"); finish();
+  check(abs(pulse(rightPin) - 1350) <= 1, "a reversed joint");
+
+  // Out of range or nonsense
+  for(auto bad : {std::pair<double, double>{1500, 0}, {1500, -11}, {1500, 30}, {2400, 11}, {NAN, 11}, {1500, INFINITY}}) calibrate("base", bad.first, bad.second);
+  check(near(arm.base.getZeroUs(), 1560) && near(arm.base.getUsPerDegree(), 10.5), "a calibration that can't be right is ignored");
+
+  // The servo can't get to the end of the joint's range
+  calibrate("base", 1700, same);
+  check(near(arm.base.getTravelMax(), 72) && near(arm.base.getMaxAngle(), 72), "the travel stops where the servo does");
+  send("moveBaseTo", "90"); finish();
+  check(near(arm.base.getCurrentAngle(), 72) && pulse(basePin) == 2500, "so its angle is always true");
+
+  // Restarting
+  limit("left", 30, 100);
+  arm.base.resetCalibration(); arm.right.resetCalibration(); arm.left.resetLimits();
+  check(arm.loadSettings() && near(arm.base.getZeroUs(), 1700) && near(arm.right.getUsPerDegree(), -11), "it's saved");
+  check(near(arm.left.getMinAngle(), 30) && near(arm.left.getMaxAngle(), 100), "along with the limits");
+  calibrate("base", 1510, 11, false);
+  arm.loadSettings();
+  check(near(arm.base.getZeroUs(), 1700), "unless it's asked not to");
+  send("resetCalibration");
+  arm.loadSettings();
+  check(near(arm.base.getZeroUs(), 1500) && near(arm.base.getMaxAngle(), baseMax) && near(arm.right.getMinAngle(), rightMin)
+    && near(arm.right.getMaxAngle(), rightMax), "resetting it puts back the whole range");
+  check(near(arm.left.getMinAngle(), 30), "and leaves the limits alone");
+
+  // Limits that were saved by the firmware before this
+  MeArmSavedLimits old = {{{-50, 50}, {rightMin, rightMax}, {20, 90}, {90, 160}}};
+  mockSaved.assign((const char *)&old, sizeof(old)); mockSavedVersion = 1;
+  check(arm.loadSettings() && near(arm.base.getMinAngle(), -50) && near(arm.left.getMaxAngle(), 90) && near(arm.grip.getMinAngle(), 90)
+    && !arm.base.calibrated() && !arm.right.minLimited(), "limits from the older firmware are kept");
+  std::string damaged(sizeof(MeArmSavedSettings), '\xff');
+  mockSaved = damaged; mockSavedVersion = MEARM_SETTINGS_VERSION;
+  check(arm.loadSettings() && !arm.base.calibrated() && near(arm.base.getMaxAngle(), baseMax), "damaged settings aren't used");
+  send("resetLimits");
+
+  // The page holds the arm still while it's being lined up
+  send("moveLeftTo", "60"); finish();
+  run(6000);
+  check(!on(leftPin), "a servo that isn't being used is turned off");
+  send("moveLeftTo", "60"); finish();
+  check(on(leftPin), "telling it to stay where it is turns it on again");
 }
 
 int main(){
@@ -111,6 +191,8 @@ int main(){
   check(near(arm.grip.getCurrentAngle(), arm.grip.getMinAngle()), "opening the grip");
   send("closeGrip"); finish();
   check(near(arm.grip.getCurrentAngle(), arm.grip.getMaxAngle()), "closing it");
+
+  calibrationTests();
 
   puts(failures ? "\nSome failed" : "\nAll passed");
   return failures > 0;

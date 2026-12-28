@@ -43,13 +43,20 @@
 #define GRIP_SERVO 2
 #define LEFT_SERVO 3
 
-#define VERSION "2.1.0"
+#define VERSION "2.2.0"
 
-// Joint limits saved in Marceau's device settings area. Raise the version
-// if the layout of MeArmSavedLimits changes.
+// Joint limits and calibration saved in Marceau's device settings area. Raise
+// the version if the layout of MeArmSavedSettings changes.
+// The joints are in the order base, right, left, grip.
+#define MEARM_SETTINGS_VERSION 2
+struct MeArmSavedSettings {
+  float limits[4][2];        // {min, max}. NAN is the end of the joint's travel
+  float calibration[4][2];   // {zeroUs, usPerDegree}. NAN if it isn't calibrated
+};
+// Before 2.2.0 there were only limits
 #define MEARM_LIMITS_VERSION 1
 struct MeArmSavedLimits {
-  float limits[4][2];   // base, right, left, grip: {min, max}
+  float limits[4][2];
 };
 
 static void _moveJointsTo(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &output);
@@ -67,6 +74,9 @@ static void _stop(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &outpu
 static void _setLimits(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &output);
 static void _getLimits(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &output);
 static void _resetLimits(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &output);
+static void _setCalibration(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &output);
+static void _getCalibration(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &output);
+static void _resetCalibration(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &output);
 
 #ifdef ESP8266
 static void _updateFirmware(ArduinoJson::JsonObject &inJson, ArduinoJson::JsonObject &outJson);
@@ -91,9 +101,13 @@ class MeArm {
     void pause();           // hold the arm part way through a move, until resume() or stop()
     void resume();
     void getLimits(ArduinoJson::JsonObject &output);
-    bool saveLimits();      // store the current joint limits in EEPROM
-    bool loadLimits();      // apply saved limits; false if none are saved
+    void getCalibration(ArduinoJson::JsonObject &output);
+    bool saveSettings();    // store the current joint limits and calibration in EEPROM
+    bool loadSettings();    // apply the saved ones; false if none are saved
+    bool saveLimits();      // the names of these before there was a calibration
+    bool loadLimits();
     void resetLimits();     // back to the default limits, and save those
+    void resetCalibration(); // back to uncalibrated, and save that
     void updateFirmware();
     void updateHandler();
     void updateUI();

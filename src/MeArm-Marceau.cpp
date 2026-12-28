@@ -12,7 +12,7 @@
 
 PCF8591 adc(I2C_DATA, I2C_CLOCK, PCF8591_ADDRESS);
 // Number of MeArm commands registered below (Marceau adds its own on top)
-Marceau<17> marcel;
+Marceau<20> marcel;
 
 MeArm *MeArm::mainInstance;
 
@@ -35,6 +35,9 @@ MeArm::MeArm(){
   marcel.addCmd("setLimits",        _setLimits,        true);
   marcel.addCmd("getLimits",        _getLimits,        true);
   marcel.addCmd("resetLimits",      _resetLimits,      true);
+  marcel.addCmd("setCalibration",   _setCalibration,   true);
+  marcel.addCmd("getCalibration",   _getCalibration,   true);
+  marcel.addCmd("resetCalibration", _resetCalibration, true);
 #ifdef ESP8266
   marcel.addCmd("updateFirmware",   _updateFirmware,   true);
   marcel.addCmd("updateUI",         _updateUI,         true);
@@ -70,9 +73,9 @@ void MeArm::begin(){
   marcel.setHostname("local.mearm.com");
   beginWebCache();
   marcel.enableWifi();
-  marcel.reserveDeviceSettings(sizeof(MeArmSavedLimits) + 3);
+  marcel.reserveDeviceSettings(sizeof(MeArmSavedSettings) + 3);
   marcel.begin();
-  loadLimits();   // saved limits, if any, replace the defaults
+  loadSettings();   // the saved limits and calibration, if any, replace the defaults
   base.moveToCentre();
   right.moveToCentre();
   left.moveToCentre();
@@ -229,24 +232,52 @@ void MeArm::getLimits(ArduinoJson::JsonObject &output){
   }
 }
 
-bool MeArm::saveLimits(){
-  MeArmSavedLimits saved;
+void MeArm::getCalibration(ArduinoJson::JsonObject &output){
+  JsonObject& msg = output.createNestedObject("msg");
+  MeArmServo *servos[] = {&base, &right, &left, &grip};
+  const char *names[] = {"base", "right", "left", "grip"};
+  for(uint8_t i = 0; i < 4; i++){
+    JsonObject& j = msg.createNestedObject(names[i]);
+    j["zero"] = servos[i]->getZeroUs();
+    j["perDegree"] = servos[i]->getUsPerDegree();
+  }
+}
+
+bool MeArm::saveSettings(){
+  MeArmSavedSettings saved;
   MeArmServo *servos[] = {&base, &right, &left, &grip};
   for(uint8_t i = 0; i < 4; i++){
-    saved.limits[i][0] = servos[i]->getMinAngle();
-    saved.limits[i][1] = servos[i]->getMaxAngle();
+    saved.limits[i][0] = servos[i]->minLimited() ? servos[i]->getMinAngle() : NAN;
+    saved.limits[i][1] = servos[i]->maxLimited() ? servos[i]->getMaxAngle() : NAN;
+    saved.calibration[i][0] = servos[i]->calibrated() ? servos[i]->getZeroUs() : NAN;
+    saved.calibration[i][1] = servos[i]->calibrated() ? servos[i]->getUsPerDegree() : NAN;
   }
-  return marcel.saveDeviceSettings(&saved, sizeof(saved), MEARM_LIMITS_VERSION);
+  return marcel.saveDeviceSettings(&saved, sizeof(saved), MEARM_SETTINGS_VERSION);
+}
+
+bool MeArm::saveLimits(){
+  return saveSettings();
 }
 
 bool MeArm::loadLimits(){
-  MeArmSavedLimits saved;
-  if(!marcel.loadDeviceSettings(&saved, sizeof(saved), MEARM_LIMITS_VERSION)) return false;
+  return loadSettings();
+}
+
+bool MeArm::loadSettings(){
+  MeArmSavedSettings saved;
   MeArmServo *servos[] = {&base, &right, &left, &grip};
+  if(!marcel.loadDeviceSettings(&saved, sizeof(saved), MEARM_SETTINGS_VERSION)){
+    // Limits saved by firmware from before there was a calibration
+    MeArmSavedLimits old;
+    if(!marcel.loadDeviceSettings(&old, sizeof(old), MEARM_LIMITS_VERSION)) return false;
+    memcpy(saved.limits, old.limits, sizeof(old.limits));
+    for(uint8_t i = 0; i < 4; i++) saved.calibration[i][0] = saved.calibration[i][1] = NAN;
+  }
   for(uint8_t i = 0; i < 4; i++){
+    // Anything damaged is refused, and the joint stays uncalibrated
+    servos[i]->setCalibration(saved.calibration[i][0], saved.calibration[i][1]);
     float mn = saved.limits[i][0], mx = saved.limits[i][1];
-    if(isnan(mn) || isnan(mx)) continue;   // damaged entry: keep the default
-    servos[i]->setLimits(mn, mx);
+    servos[i]->setLimits(isnan(mn) ? -INFINITY : mn, isnan(mx) ? INFINITY : mx);
   }
   return true;
 }
@@ -256,7 +287,15 @@ void MeArm::resetLimits(){
   for(uint8_t i = 0; i < 4; i++){
     servos[i]->resetLimits();   // the hard limits from setupServos()
   }
-  saveLimits();
+  saveSettings();
+}
+
+void MeArm::resetCalibration(){
+  MeArmServo *servos[] = {&base, &right, &left, &grip};
+  for(uint8_t i = 0; i < 4; i++){
+    servos[i]->resetCalibration();
+  }
+  saveSettings();
 }
 
 // Each joint: begin(pin, min, max, offset)
@@ -426,7 +465,7 @@ static void _setLimits(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &
       servos[i]->setLimits(mn, mx);
     }
     bool save = arg.containsKey("save") ? arg["save"].as<bool>() : true;
-    if(save) m->saveLimits();
+    if(save) m->saveSettings();
   }
   m->getLimits(output);
 }
@@ -438,6 +477,40 @@ static void _getLimits(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &
 static void _resetLimits(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &output){
   MeArm::mainInstance->resetLimits();
   MeArm::mainInstance->getLimits(output);
+}
+
+// arg: {"base":{"zero":1489.5,"perDegree":10.9}}
+// zero is the pulse width in us that puts the joint at 0, and perDegree is how
+// much it changes for each degree, in the same angles as the move commands. It
+// changes what the joint's angles mean, but doesn't move it.
+// Any joint can be left out. A joint keeps its calibration if the new one is
+// too far out to be right, so check the reply, which is the same as
+// getCalibration's. It's saved unless the arg has "save":false.
+static void _setCalibration(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &output){
+  MeArm *m = MeArm::mainInstance;
+  if(input["arg"].is<ArduinoJson::JsonObject&>()){
+    ArduinoJson::JsonObject &arg = input["arg"].asObject();
+    MeArmServo *servos[] = {&m->base, &m->right, &m->left, &m->grip};
+    const char *names[] = {"base", "right", "left", "grip"};
+    for(uint8_t i = 0; i < 4; i++){
+      if(!arg[names[i]].is<ArduinoJson::JsonObject&>()) continue;
+      ArduinoJson::JsonObject &cal = arg[names[i]].asObject();
+      if(!cal.containsKey("zero") || !cal.containsKey("perDegree")) continue;
+      servos[i]->setCalibration(cal["zero"].as<float>(), cal["perDegree"].as<float>());
+    }
+    bool save = arg.containsKey("save") ? arg["save"].as<bool>() : true;
+    if(save) m->saveSettings();
+  }
+  m->getCalibration(output);
+}
+
+static void _getCalibration(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &output){
+  MeArm::mainInstance->getCalibration(output);
+}
+
+static void _resetCalibration(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &output){
+  MeArm::mainInstance->resetCalibration();
+  MeArm::mainInstance->getCalibration(output);
 }
 
 #ifdef ESP8266

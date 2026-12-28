@@ -5,3 +5,5 @@ setServoPins	KEYWORD2
 pause	KEYWORD2
 resume	KEYWORD2
 stop	KEYWORD2
+setCalibration	KEYWORD2
+resetCalibration	KEYWORD2
