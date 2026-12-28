@@ -164,7 +164,7 @@ moment. The command reports complete when the move finishes.
 - **Arduino IDE 2.x**
 - **ESP8266 board package 3.x**: in Boards Manager, install "esp8266 by ESP8266 Community". Tested with 3.1.2.
 - **Libraries** (install with Library Manager, or use the copies in this repo's `libraries/` folder):
-  - **Marceau** 0.1.0 or later, with LittleFS on ESP8266 and the device settings area
+  - **Marceau** 1.1.0 or later, with LittleFS on ESP8266 and the device settings area
     (`reserveDeviceSettings()`), which stores the joint limits
   - **ESP Async WebServer** by ESP32Async (3.6.0 or later)
   - **ESP Async TCP** by ESP32Async (2.0.0 or later). This is the ESP8266 TCP library. Don't use the older
