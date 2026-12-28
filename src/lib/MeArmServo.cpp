@@ -21,13 +21,18 @@ MeArmServo::MeArmServo(){
   maxAngle = 180;
   hardMin = 0;
   hardMax = 180;
-  limitsSet = false;
+  limitMin = -INFINITY;
+  limitMax = INFINITY;
+  _pulse0 = _minUs;
+  _usPerDegree = (_maxUs - _minUs) / 180.0f;
 }
 
 void MeArmServo::begin(int pin, int min, int max, int offset, int minUs, int maxUs){
   _pin = pin;
   _minUs = minUs;
   _maxUs = maxUs;
+  _pulse0 = minUs;
+  _usPerDegree = (maxUs - minUs) / 180.0f;
   _servo.attach(pin, minUs, maxUs);
   _attached = true;
   lastActive = millis();
@@ -37,12 +42,7 @@ void MeArmServo::begin(int pin, int min, int max, int offset, int minUs, int max
   if(min > max){ int t = min; min = max; max = t; }
   hardMin = min < 0 ? 0 : min;
   hardMax = max > 180 ? 180 : max;
-  if(limitsSet){
-    // setLimits() was called before begin(): keep those limits
-    applyLimits(toServo(limitMin), toServo(limitMax));
-  }else{
-    applyLimits(min, max);
-  }
+  applyLimits();   // keeps any limits from before begin()
 }
 
 // Commanded angles (what the move commands use) are relative to the offset:
@@ -60,22 +60,40 @@ void MeArmServo::setReversed(bool r){
   reversed = r;
 }
 
-// rawMin/rawMax include the offset, i.e. they are servo angles 0..180.
-// They're cut back to the hard limits from begin().
-void MeArmServo::applyLimits(float rawMin, float rawMax){
+// The hard limits, cut back to the angles that are within the servo's pulse
+// range, so that the joint never claims to be somewhere it can't reach.
+float MeArmServo::travelMin(){
+  float reach = (_minUs - _pulse0) / _usPerDegree;
+  return reach > hardMin ? reach : hardMin;
+}
+
+float MeArmServo::travelMax(){
+  float reach = (_maxUs - _pulse0) / _usPerDegree;
+  return reach < hardMax ? reach : hardMax;
+}
+
+// Work out the servo angles that the joint is kept within, from the limits
+// given to setLimits(). They're cut back to the joint's travel.
+void MeArmServo::applyLimits(){
+  float rawMin = toServo(limitMin), rawMax = toServo(limitMax);
   if(rawMin > rawMax){ float t = rawMin; rawMin = rawMax; rawMax = t; }
-  if(rawMin < hardMin) rawMin = hardMin;
-  if(rawMax > hardMax) rawMax = hardMax;
+  float lowest = travelMin(), highest = travelMax();
+  if(rawMin < lowest) rawMin = lowest;
+  if(rawMax > highest) rawMax = highest;
+  if(rawMax < lowest) rawMax = lowest;
   if(rawMin > rawMax) rawMin = rawMax;   // both were outside on the same side
   minAngle = rawMin;
   maxAngle = rawMax;
 }
 
 void MeArmServo::setLimits(float minA, float maxA){
-  limitsSet = true;
-  limitMin = minA;
-  limitMax = maxA;
-  applyLimits(toServo(minA), toServo(maxA));
+  if(minA > maxA){ float t = minA; minA = maxA; maxA = t; }
+  // At or past the end of the travel means no limit, so that it follows the
+  // travel if the calibration changes it. Before begin() it isn't known yet.
+  bool known = _pin >= 0;
+  limitMin = known && minA <= getTravelMin() + 0.01f ? -INFINITY : minA;
+  limitMax = known && maxA >= getTravelMax() - 0.01f ? INFINITY : maxA;
+  applyLimits();
   // If the joint is now outside its limits, ease it back inside
   if(positionKnown){
     if(_moving) targetAngle = clampAngle(targetAngle);
@@ -93,15 +111,23 @@ float MeArmServo::getMaxAngle(){
 }
 
 void MeArmServo::resetLimits(){
-  setLimits(getTravelMin(), getTravelMax());
+  setLimits(-INFINITY, INFINITY);
+}
+
+bool MeArmServo::minLimited(){
+  return limitMin != -INFINITY;
+}
+
+bool MeArmServo::maxLimited(){
+  return limitMax != INFINITY;
 }
 
 float MeArmServo::getTravelMin(){
-  return reversed ? toCommanded(hardMax) : toCommanded(hardMin);
+  return reversed ? toCommanded(travelMax()) : toCommanded(travelMin());
 }
 
 float MeArmServo::getTravelMax(){
-  return reversed ? toCommanded(hardMin) : toCommanded(hardMax);
+  return reversed ? toCommanded(travelMin()) : toCommanded(travelMax());
 }
 
 float MeArmServo::clampAngle(float angle){
@@ -115,14 +141,59 @@ void MeArmServo::setPulseRange(int minUs, int maxUs){
   _maxUs = maxUs;
   if(_pin >= 0 && _attached) _servo.attach(_pin, minUs, maxUs); // updates the Servo's own clamp
   lastPulse = -1;
-  if(positionKnown) writeAngle(currentAngle);
+  _pulse0 = minUs;
+  _usPerDegree = (maxUs - minUs) / 180.0f;
+  applyLimits();
+  if(positionKnown) writeAngle(clampAngle(currentAngle));
+}
+
+// Change what the joint calls its position without moving it, unless that
+// turns out to be outside its limits.
+void MeArmServo::useCalibration(float pulse0, float usPerDegree){
+  float pulse = _pulse0 + currentAngle * _usPerDegree;
+  _pulse0 = pulse0;
+  _usPerDegree = usPerDegree;
+  _moving = false;
+  applyLimits();
+  if(!positionKnown) return;
+  currentAngle = (pulse - _pulse0) / _usPerDegree;
+  float inside = clampAngle(currentAngle);
+  if(inside != currentAngle) smoothMoveTo(toCommanded(inside));
+}
+
+bool MeArmServo::setCalibration(float zeroUs, float usPerDegree){
+  if(!isfinite(zeroUs) || !isfinite(usPerDegree)) return false;
+  float normal = (_maxUs - _minUs) / 180.0f;
+  float slope = reversed ? -usPerDegree : usPerDegree;
+  float pulse0 = zeroUs + usPerDegree * toCommanded(0);
+  // Servos vary by a few percent, and refitting the horn fixes anything bigger than a notch or two
+  if(slope < normal * MEARM_CALIBRATION_MIN_SCALE || slope > normal * MEARM_CALIBRATION_MAX_SCALE) return false;
+  if(fabsf(pulse0 + slope * 90 - (_minUs + _maxUs) / 2.0f) > normal * MEARM_CALIBRATION_MAX_OFFSET) return false;
+  useCalibration(pulse0, slope);
+  return true;
+}
+
+void MeArmServo::resetCalibration(){
+  useCalibration(_minUs, (_maxUs - _minUs) / 180.0f);
+}
+
+bool MeArmServo::calibrated(){
+  return _pulse0 != _minUs || _usPerDegree != (_maxUs - _minUs) / 180.0f;
+}
+
+float MeArmServo::getZeroUs(){
+  return _pulse0 + toServo(0) * _usPerDegree;
+}
+
+float MeArmServo::getUsPerDegree(){
+  return reversed ? -_usPerDegree : _usPerDegree;
 }
 
 // Write as microseconds rather than whole degrees so the slow ends of an
 // S-curve move in small steps instead of visible 1 degree jumps.
 void MeArmServo::writeAngle(float angle){
   currentAngle = angle;
-  int pulse = _minUs + (int)(angle * (_maxUs - _minUs) / 180.0f + 0.5f);
+  int pulse = (int)(_pulse0 + angle * _usPerDegree + 0.5f);
   lastActive = millis();
   if(!_attached){
     // Timed out: start the pulses again, straight at the new position
@@ -178,7 +249,9 @@ void MeArmServo::smoothMoveTo(float angle, unsigned long durationMs){
     return;
   }
   if(fabsf(target - currentAngle) < 0.05f){
+    // Already there, but start the pulses again if it had timed out, so that it holds the position
     _moving = false;
+    writeAngle(currentAngle);
     return;
   }
   if(durationMs == 0) durationMs = smoothDuration(angle);

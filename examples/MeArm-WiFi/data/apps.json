@@ -24,6 +24,12 @@
       "name":"Snap!",
       "description": "Snap! is very similar to Scratch and is good for learning to code",
       "js":"snap.js"
+    },
+    {
+      "id":"calibrate",
+      "name":"Calibrate MeArm",
+      "description": "Make MeArm more accurate",
+      "js":"calibrate.js"
     }
   ]
 }

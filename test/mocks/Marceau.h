@@ -38,6 +38,8 @@ struct MockCmd { Fn fn; bool immediate; };
 extern std::map<std::string, MockCmd> &mockCmds();
 extern bool mockBusy;
 extern std::string mockSaved;
+extern int mockSavedVersion;
+extern uint16_t mockReserved;
 
 template<int N> struct Marceau {
   struct { bool online = false; } wifi;
@@ -47,9 +49,9 @@ template<int N> struct Marceau {
     mockCmds()[name] = {fn, immediate};
   }
   void cmdComplete(){ mockBusy = false; }
-  void reserveDeviceSettings(uint16_t){}
-  bool saveDeviceSettings(const void *data, uint16_t bytes, uint8_t){ mockSaved.assign((const char *)data, bytes); return true; }
-  bool loadDeviceSettings(void *data, uint16_t bytes, uint8_t){ if(mockSaved.size() != bytes) return false; memcpy(data, mockSaved.data(), bytes); return true; }
+  void reserveDeviceSettings(uint16_t bytes){ mockReserved = bytes; }
+  bool saveDeviceSettings(const void *data, uint16_t bytes, uint8_t version){ if(bytes + 3 > mockReserved) return false; mockSaved.assign((const char *)data, bytes); mockSavedVersion = version; return true; }
+  bool loadDeviceSettings(void *data, uint16_t bytes, uint8_t version){ if(mockSaved.size() != bytes || mockSavedVersion != version || bytes + 3 > mockReserved) return false; memcpy(data, mockSaved.data(), bytes); return true; }
   void begin(){}
   void loop(){}
   void enableSerial(MockSerial &){}

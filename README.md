@@ -22,9 +22,11 @@ web server, the WebSocket connection and the JSON command interpreter.
   - JavaScript
   - Python
   - Snap!
+  - Calibrate MeArm (see [Calibration](#calibration))
 - **Control API.** JSON commands arrive over a WebSocket on port **8899** or over serial at **230400 baud**:
   - `moveJointsTo`, `moveBaseTo`, `moveRightTo`, `moveLeftTo`, `moveGripTo`
-  - `openGrip`, `closeGrip`, `getServoState`, `version`, `pause`, `resume`, `stop`, `setLimits`, `getLimits`, `resetLimits`
+  - `openGrip`, `closeGrip`, `getServoState`, `version`, `pause`, `resume`, `stop`, `setLimits`, `getLimits`, `resetLimits`,
+    `setCalibration`, `getCalibration`, `resetCalibration`
   - Marceau's built-in commands: `ping`, `uptime`, `freeHeap`, `getConfig`, `setConfig`, `resetConfig`,
     `startWifiScan`
 
@@ -47,7 +49,7 @@ web server, the WebSocket connection and the JSON command interpreter.
 
 Change them with `meArm.setServoPins(base, right, left, grip)` before `meArm.begin()`.
 
-### Servo calibration
+### Servo pulse range
 
 Angles from 0° to 180° map onto pulse widths of **500–2500 µs**, about 11 µs per degree, centred on 1500 µs.
 This is the usual full range for the SG90/MG90S-type servos on the MeArm. Servos vary, so:
@@ -63,7 +65,44 @@ meArm.grip.setPulseRange(600, 2400);
 ```
 
 Or change the default for every servo by defining `MEARM_SERVO_MIN_US` / `MEARM_SERVO_MAX_US` in
-`lib/MeArmServo.h`.
+`lib/MeArmServo.h`. `setPulseRange` also clears the joint's calibration, so leave it out if you use the Calibrate page.
+
+### Calibration
+
+Servos don't all turn by the same amount, and their arms only fit in certain positions, so at first an angle in a
+program can be several degrees away from the arm's real angle. The **Calibrate MeArm** app corrects that. Open it from
+the apps menu, or at `http://192.168.4.1/?calibrate`. You line each joint up with two positions that are easy to check,
+such as upright and level, and it works out the rest and saves it on the arm.
+
+Afterwards the angles are the real ones, which is what inverse kinematics needs:
+
+| Joint | Part of the arm | Angles |
+|-------|-----------------|--------|
+| Base  | the whole arm | 0° is straight ahead |
+| Right | the upper arm | from the ground: 0° is level, 90° is upright |
+| Left  | the forearm   | 70° is level, and more is higher. It keeps its angle when the upper arm moves |
+
+- **Saved programs** still work, and the angles mean the same as before. The arm just gets closer to them.
+- **The claw** isn't calibrated. Use Adjust limits to set how far it opens and closes.
+- **Limits** are in calibrated angles. If a servo can't reach the end of a joint's range, the joint's `travelMin` /
+  `travelMax` stop where the servo does.
+- **The positions that the page uses** are in the table at the top of `src/mearm-wifi/apps/calibrate.js` in mime-app-libs.
+
+The calibration is a straight line from the angle to the servo's pulse width in µs: `pulse = zero + perDegree × angle`.
+`perDegree` is negative for a joint that's reversed. `getCalibration` returns it for every joint, and `setCalibration`
+changes it:
+
+```json
+{"cmd":"setCalibration", "arg":{"right":{"zero":2440, "perDegree":-11.4}}}
+```
+
+- **It doesn't move the arm,** unless that puts it outside its limits. It only changes what the joint calls its position.
+- **The reply** has the calibration now in force. A joint keeps its old one if the new one is too far out to be right:
+  more than 45° out in the middle, or a degree less than 0.7 or more than 1.4 times the normal size.
+- **It's saved** to EEPROM with the limits, unless you add `"save":false`. `resetCalibration` removes it from every
+  joint. Updating from older firmware keeps the limits that you saved.
+- **From a sketch,** use `meArm.right.setCalibration(2440, -11.4)` after `meArm.begin()`. Read it back with
+  `getZeroUs()` and `getUsPerDegree()`.
 
 ### Joint limits
 
@@ -91,7 +130,7 @@ The limits use the same angles as the move commands.
   add the joint's current offset to the angle shown, and use that as the new offset.
 - **Changing an offset changes what every saved program does,** because the same commanded angle now means a
   different servo angle. Limits saved on the arm are stored in commanded angles too, so press Defaults (or send
-  `resetLimits`) after changing offsets or hard limits.
+  `resetLimits`) after changing offsets or hard limits, and calibrate again after changing an offset.
 
 **From a client,** use `setLimits`. Any joint, and either end, can be left out to keep its current value. The
 reply lists all the limits now in force. `getLimits` returns them without changing anything. Both replies
@@ -206,7 +245,7 @@ inside the sketch, so there's nothing to upload to the filesystem. It needs a W 
 
 ### 2. Upload the app files to the filesystem (LittleFS)
 
-The Blockly, JavaScript, Python and Snap! apps live in the sketch's `data` folder. They go onto the board's
+The Blockly, JavaScript, Python, Snap! and Calibrate apps live in the sketch's `data` folder. They go onto the board's
 flash in a separate upload. Without this step the UI still loads, but no apps appear and `/a/apps.json`
 returns 404.
 
@@ -263,7 +302,7 @@ The output goes to `dist/mearm-wifi/`:
 
 - **`web.h`** holds the main page, favicon, `base.css/js` and the built-in UI as gzipped PROGMEM arrays.
   Copy it over the sketch's `web.h`. It is compiled into the firmware, so rebuild and upload the sketch.
-- **`data/`** holds the apps (Blockly, JavaScript, Python, Snap!), the code editor, `apps.json` and media.
+- **`data/`** holds the apps (Blockly, JavaScript, Python, Snap!, Calibrate), the code editor, `apps.json` and media.
   Copy it over the sketch's `data/` folder, then upload it again with the LittleFS plugin (step 2 above).
 
 You can also write straight into the sketch folder. Existing files are overwritten and other files are left
@@ -335,6 +374,7 @@ These changes bring the library up to date with ESP8266 core 3.x and the current
 - **Settable joint limits.** Set them with `setLimits` / `getLimits` or `setLimits()` in a sketch (see
   [Joint limits](#joint-limits)). They're saved in EEPROM, and `resetLimits` restores the defaults.
   Marceau's command table was raised to 17 to make room.
+- **Calibration.** The Calibrate MeArm app matches the angles to the real arm (see [Calibration](#calibration)).
 - **Pause works.** `pause` and `resume` used to be accepted but ignored, so programs carried on.
 - **Decimal angles** in `moveBaseTo`, `moveRightTo`, `moveLeftTo` and `moveGripTo`. An angle that isn't a number is ignored.
 - **Page caching.** Browsers keep the pages that are built into the sketch, instead of downloading them again for each app.
