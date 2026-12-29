@@ -8,6 +8,9 @@ arm's WiFi, open the page it serves, and control or program the arm from there. 
 It is built on [Marceau](https://github.com/MeArm/marceau-artiemax), which provides the WiFi access point, the
 web server, the WebSocket connection and the JSON command interpreter.
 
+> No WiFi on your board? A Raspberry Pi Pico or an Arduino Uno can use the same apps over a USB cable. See
+> [Control over USB](#control-over-usb-pico-and-arduino-uno).
+
 > Looking for the code for the original MeArm Brains board? See
 > [mearm-brains-arduino](https://github.com/mimeindustries/mearm-brains-arduino).
 
@@ -40,12 +43,12 @@ web server, the WebSocket connection and the JSON command interpreter.
 
 ### Default servo pins
 
-| Servo | GPIO (WiFi board) | GPIO (Pico W / Pico 2 W) |
-|-------|-------------------|--------------------------|
-| Base  | 16                | 6                        |
-| Right | 12                | 8                        |
-| Left  | 14                | 7                        |
-| Grip  | 13                | 9                        |
+| Servo | GPIO (WiFi board) | GPIO (Pico, any kind) | Pin (Arduino Uno) |
+|-------|-------------------|-----------------------|-------------------|
+| Base  | 16                | 6                     | 11                |
+| Right | 12                | 8                     | 9                 |
+| Left  | 14                | 7                     | 10                |
+| Grip  | 13                | 9                     | 6                 |
 
 Change them with `meArm.setServoPins(base, right, left, grip)` before `meArm.begin()`.
 
@@ -109,7 +112,7 @@ changes it:
 Each joint has a range it won't move past. Moves, `moveJointsTo` and the joysticks are all clamped to it.
 The limits use the same angles as the move commands.
 
-**Hard limits and offsets are set in `setupServos()`** in `src/MeArm-Marceau.cpp`, with
+**Hard limits and offsets are set in `setupServos()`** in `src/lib/MeArmJoints.cpp`, with
 `begin(pin, min, max, offset)`:
 
 - **`min`, `max`:** servo angles (0–180°, i.e. 500–2500 µs) the joint may never go beyond. Limits set any other
@@ -214,7 +217,8 @@ moment. The command reports complete when the move finishes.
 
 The library also builds for a Raspberry Pi Pico W or Pico 2 W on a
 [MeArm Pico board](https://github.com/MeArm/mearm-pico). Use the **MeArm-Pico-W** example, which has all of the apps
-inside the sketch, so there's nothing to upload to the filesystem. It needs a W board, because the others don't have WiFi.
+inside the sketch, so there's nothing to upload to the filesystem. It needs a W board. For the others, see
+[Control over USB](#control-over-usb-pico-and-arduino-uno).
 
 - **Board package:** Earle Philhower's [arduino-pico](https://github.com/earlephilhower/arduino-pico). Add
   `https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json` under
@@ -231,6 +235,64 @@ inside the sketch, so there's nothing to upload to the filesystem. It needs a W 
   over USB instead.
 - The access point, `MeArm-XXXX` name (from the board's unique ID), `http://192.168.4.1/` and WebSocket port 8899
   are the same as on the WiFi board.
+
+## Control over USB (Pico and Arduino Uno)
+
+The **MeArm-Serial** example is for boards without WiFi: a Raspberry Pi Pico or Pico 2, or an Arduino Uno. The board
+plugs into a computer, and you control it from a web page with the same apps as the WiFi version: drag and drop, Blockly,
+JavaScript, Python, Snap!, Calibrate and the joint sliders.
+
+The browser has to support [Web Serial](https://developer.mozilla.org/en-US/docs/Web/API/Web_Serial_API), e.g. Chrome or
+Edge on a computer. The page has to come from an `https://` address, or from `localhost`.
+
+### Upload the firmware
+
+1. Open **File → Examples → MeArm → MeArm-Serial**.
+2. Choose the board:
+   - **Arduino Uno:** Arduino AVR Boards. It also needs the **Servo** library from the Library Manager.
+   - **Pico or Pico 2:** the [arduino-pico](https://github.com/earlephilhower/arduino-pico) board package. For a Pico W
+     used over USB, choose the plain **Raspberry Pi Pico** (or Pico 2).
+3. Connect the servos to the [default pins](#default-servo-pins), or change them with `setServoPins` in the sketch.
+4. Upload it, then close the Serial Monitor. Only one program can use the port at a time.
+
+Four servos can need more current than a USB port gives. If the board restarts or the arm twitches, use a separate
+5V supply for the servos, with its ground connected to the board's.
+
+### Use the page
+
+Click **Connect** and choose the board. Next time it connects by itself. To let go of the port, e.g. to upload a sketch,
+click the connection icon at the top of the page and then **Disconnect**.
+
+- **An Uno restarts whenever it's connected to,** so the arm moves to the middle. Changing between apps doesn't
+  reconnect.
+- **Joysticks** work on a Pico with the MeArm Pico board, but not on an Uno.
+- **Joint limits** are the same on both: the ones from [mearm-pico](https://github.com/MeArm/mearm-pico).
+
+### Host the page
+
+The page is in `docs/`. It's only static files, so it works on any web server that has https, in any folder. For GitHub
+Pages, go to the repository's **Settings → Pages**, and choose **Deploy from a branch**, then the `master` branch and the
+`/docs` folder.
+
+To try it on your own computer, run this and open `http://localhost:8000`:
+
+```bash
+python3 -m http.server 8000 --directory docs
+```
+
+`docs/` is built from the MeArm-WiFi example's `web.h` and `data/`, and the files in `web/`, which make the USB
+connection. Build it again after changing any of those. It needs Node.js 20 or later:
+
+```bash
+node tools/build-usb-page.js
+```
+
+### The messages
+
+They're the same JSON commands as over WiFi, one on each line, at **115200 baud**. All of the MeArm commands work, and
+`ping` and `uptime`. The ones for WiFi settings and over-the-air updates don't. The format isn't the `90,120,45,40` one
+that [mearm-web-controller](https://github.com/MeArm/mearm-web-controller) uses, so that page doesn't work with this
+firmware.
 
 ## Setup
 

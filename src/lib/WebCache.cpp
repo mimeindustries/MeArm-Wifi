@@ -1,3 +1,5 @@
+#include "MeArmBoard.h"
+#ifdef MEARM_WIFI
 #include "Arduino.h"
 // This can't be included in the same file as Marceau. See MarceauWeb.h
 #include <ESPAsyncWebServer.h>
@@ -23,3 +25,5 @@ void beginWebCache(){
     }
   });
 }
+
+#endif //MEARM_WIFI

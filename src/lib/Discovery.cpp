@@ -1,3 +1,5 @@
+#include "MeArmBoard.h"
+#ifdef MEARM_WIFI
 #include "Discovery.h"
 #if defined(ESP8266)
   #include <ESPAsyncTCP.h>
@@ -55,3 +57,5 @@ void send_discovery_request(uint32_t ip, const char *name, const char *type) {
     discoveryCleanup(c);
   }
 }
+
+#endif //MEARM_WIFI

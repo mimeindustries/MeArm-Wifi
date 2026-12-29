@@ -1,3 +1,5 @@
+#include "lib/MeArmBoard.h"
+#ifdef MEARM_WIFI
 #include "MeArm-Marceau.h"
 #include "lib/WebCache.h"
 #if defined(ESP32)
@@ -18,7 +20,6 @@ MeArm *MeArm::mainInstance;
 
 MeArm::MeArm(){
   mainInstance = this;
-  setServoPins(MEARM_DEFAULT_BASE_PIN, MEARM_DEFAULT_RIGHT_PIN, MEARM_DEFAULT_LEFT_PIN, MEARM_DEFAULT_GRIP_PIN);
   //Command name    Handler function   Returns immediately?
   marcel.addCmd("moveJointsTo",     _moveJointsTo,    false);
   marcel.addCmd("moveBaseTo",       _moveBaseTo,      false);
@@ -76,19 +77,13 @@ void MeArm::begin(){
   marcel.reserveDeviceSettings(sizeof(MeArmSavedSettings) + 3);
   marcel.begin();
   loadSettings();   // the saved limits and calibration, if any, replace the defaults
-  base.moveToCentre();
-  right.moveToCentre();
-  left.moveToCentre();
-  grip.moveToCentre();
+  moveToCentre();
 }
 
 void MeArm::loop(){
   marcel.loop();
   checkPause();
-  base.update();
-  right.update();
-  left.update();
-  grip.update();
+  updateServos();
   joystickControl();
   sendDiscovery();
   checkDone();
@@ -98,20 +93,10 @@ void MeArm::loop(){
 void MeArm::joystickControl(){
   uint8_t rawValues[4];
   bool changed = false;
-  float scaledValue;
   if(adcNextSample < millis()){
     adcNextSample = millis() + 20;
     adc.readSensors(rawValues);
-    for(uint8_t i=0; i< 4; i++){
-      scaledValue = (rawValues[i] - 128) / 128.0;
-      if(scaledValue > JOYSTICK_THRESHOLD || scaledValue < -JOYSTICK_THRESHOLD){
-        // remove the threshold
-        scaledValue -= (scaledValue < 0 ? -1 : 1) * JOYSTICK_THRESHOLD;
-        //move the servo
-        moveServoByPercent(i, scaledValue * 2);
-        changed = true;
-      }
-    }
+    changed = moveByJoysticks(rawValues);
   }
   if(changed){
     StaticJsonBuffer<500> outBuffer;
@@ -154,7 +139,7 @@ void MeArm::checkPause(){
 
 void MeArm::checkDone(){
   if(paused) return;
-  if(base.ready() && right.ready() && left.ready() && grip.ready()){
+  if(servosReady()){
     marcel.cmdComplete();
   }
 }
@@ -168,46 +153,6 @@ void MeArm::sendDiscovery(){
       nextDiscovery = millis() + 1000;
     }
   }
-}
-
-void MeArm::moveServoByPercent(uint8_t servo, float percent){
-  switch(servo){
-    case BASE_SERVO:
-      base.moveByPercent(percent);
-      break;
-    case RIGHT_SERVO:
-      right.moveByPercent(percent);
-      break;
-    case LEFT_SERVO:
-      left.moveByPercent(percent);
-      break;
-    case GRIP_SERVO:
-      grip.moveByPercent(percent);
-      break;
-  }
-}
-
-void MeArm::setServoPins(uint8_t _basePin, uint8_t _rightPin, uint8_t _leftPin, uint8_t _gripPin){
-  basePin = _basePin;
-  rightPin = _rightPin;
-  leftPin = _leftPin;
-  gripPin = _gripPin;
-}
-
-// Smooth move several joints at once. All joints finish together: the
-// duration is set by the joint with the furthest to go (or durationMs if
-// given). Pass NAN for a joint to leave it where it is.
-void MeArm::smoothMoveJointsTo(float baseAngle, float rightAngle, float leftAngle, float gripAngle, unsigned long durationMs){
-  if(durationMs == 0){
-    if(!isnan(baseAngle))  durationMs = max(durationMs, base.smoothDuration(baseAngle));
-    if(!isnan(rightAngle)) durationMs = max(durationMs, right.smoothDuration(rightAngle));
-    if(!isnan(leftAngle)) durationMs = max(durationMs, left.smoothDuration(leftAngle));
-    if(!isnan(gripAngle))  durationMs = max(durationMs, grip.smoothDuration(gripAngle));
-  }
-  if(!isnan(baseAngle))  base.smoothMoveTo(baseAngle, durationMs);
-  if(!isnan(rightAngle)) right.smoothMoveTo(rightAngle, durationMs);
-  if(!isnan(leftAngle)) left.smoothMoveTo(leftAngle, durationMs);
-  if(!isnan(gripAngle))  grip.smoothMoveTo(gripAngle, durationMs);
 }
 
 void MeArm::stop(){
@@ -245,13 +190,7 @@ void MeArm::getCalibration(ArduinoJson::JsonObject &output){
 
 bool MeArm::saveSettings(){
   MeArmSavedSettings saved;
-  MeArmServo *servos[] = {&base, &right, &left, &grip};
-  for(uint8_t i = 0; i < 4; i++){
-    saved.limits[i][0] = servos[i]->minLimited() ? servos[i]->getMinAngle() : NAN;
-    saved.limits[i][1] = servos[i]->maxLimited() ? servos[i]->getMaxAngle() : NAN;
-    saved.calibration[i][0] = servos[i]->calibrated() ? servos[i]->getZeroUs() : NAN;
-    saved.calibration[i][1] = servos[i]->calibrated() ? servos[i]->getUsPerDegree() : NAN;
-  }
+  getSettings(saved);
   return marcel.saveDeviceSettings(&saved, sizeof(saved), MEARM_SETTINGS_VERSION);
 }
 
@@ -265,7 +204,6 @@ bool MeArm::loadLimits(){
 
 bool MeArm::loadSettings(){
   MeArmSavedSettings saved;
-  MeArmServo *servos[] = {&base, &right, &left, &grip};
   if(!marcel.loadDeviceSettings(&saved, sizeof(saved), MEARM_SETTINGS_VERSION)){
     // Limits saved by firmware from before there was a calibration
     MeArmSavedLimits old;
@@ -273,12 +211,7 @@ bool MeArm::loadSettings(){
     memcpy(saved.limits, old.limits, sizeof(old.limits));
     for(uint8_t i = 0; i < 4; i++) saved.calibration[i][0] = saved.calibration[i][1] = NAN;
   }
-  for(uint8_t i = 0; i < 4; i++){
-    // Anything damaged is refused, and the joint stays uncalibrated
-    servos[i]->setCalibration(saved.calibration[i][0], saved.calibration[i][1]);
-    float mn = saved.limits[i][0], mx = saved.limits[i][1];
-    servos[i]->setLimits(isnan(mn) ? -INFINITY : mn, isnan(mx) ? INFINITY : mx);
-  }
+  useSettings(saved);
   return true;
 }
 
@@ -296,34 +229,6 @@ void MeArm::resetCalibration(){
     servos[i]->resetCalibration();
   }
   saveSettings();
-}
-
-// Each joint: begin(pin, min, max, offset)
-//   min, max  servo angles (0-180, i.e. 500-2500us) the joint may never go
-//             beyond. They're also the default limits: setLimits, the UI's
-//             Adjust limits and saved limits can only narrow the joint within
-//             them, and resetLimits / Defaults go back to them.
-//   offset    the servo angle the joint calls 0. Commands use angles relative
-//             to it: commanded angle = servo angle - offset.
-// setReversed(true) before begin() makes a joint's commanded angles run the
-// other way: commanded angle = offset - servo angle.
-void MeArm::setupServos(){
-#ifdef ARDUINO_ARCH_RP2040
-  // The same limits as the MicroPython firmware for the MeArm Pico board
-  // (https://github.com/MeArm/mearm-pico). The offsets match the WiFi board.
-  base.begin(basePin, 1, 179, 90);
-  right.setReversed(true);
-  right.begin(rightPin, 30, 130, 180);
-  left.begin(leftPin, 35, 170, 20);
-  grip.begin(gripPin, 80, 170, 0);
-#else
-  base.begin(basePin, 0, 180, 90);
-  // Reversed: servo 180 (parallel to the ground) is 0, servo 30 is 150
-  right.setReversed(true);
-  right.begin(rightPin, 30, 180, 180);
-  left.begin(leftPin, 20, 135, 20);
-  grip.begin(gripPin, 0, 180, 0);
-#endif
 }
 
 void MeArm::getServoState(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &output){
@@ -521,3 +426,5 @@ static void _updateUI(ArduinoJson::JsonObject &inJson, ArduinoJson::JsonObject &
   MeArm::mainInstance->_updateUIflag = true;
 }
 #endif //ESP8266
+
+#endif //MEARM_WIFI
