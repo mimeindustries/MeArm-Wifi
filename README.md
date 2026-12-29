@@ -462,3 +462,8 @@ These changes bring the library up to date with ESP8266 core 3.x and the current
   used. The firmware file is the `.bin` from **Sketch → Export Compiled Binary**.
 - **Duplicate `Servo.h` warning.** "Multiple libraries were found for Servo.h" is harmless. The ESP8266 core's
   Servo library is the correct one.
+
+## Credits
+
+The pages use the [Roboto](https://github.com/googlefonts/roboto-classic) font (`roboto.woff2`), which is under the
+[SIL Open Font License 1.1](https://openfontlicense.org).
