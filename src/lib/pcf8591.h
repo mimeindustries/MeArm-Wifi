@@ -4,6 +4,7 @@ class PCF8591{
   public:
     PCF8591(int, int, unsigned char);
     void begin();
+    bool connected();   // whether it answers
     void readSensors(unsigned char * values);
   private:
     int dataPin;

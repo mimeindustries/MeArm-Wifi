@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>MeArm over USB</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="icon" href="favicon.ico">
+  <style>
+    html, body{height:100%; margin:0}
+    body{display:flex; flex-direction:column; font:16px/1.4 sans-serif; color:#082D68}
+    iframe{flex:1; border:0; width:100%; min-height:0}
+    #bar{display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; padding:10px 16px; background:#e6edf8}
+    #bar[hidden]{display:none}
+    #status{margin:0; flex:1 1 280px}
+    #bar button{font:inherit; font-weight:bold; padding:8px 18px; border:0; border-radius:4px; background:#082D68; color:#fff; cursor:pointer}
+    #bar button:hover{background:#0d439b}
+    #bar button:focus-visible{outline:3px solid #f39200; outline-offset:2px}
+    #bar button[hidden]{display:none}
+  </style>
+</head>
+<body>
+  <div id="bar">
+    <p id="status" role="status"></p>
+    <button id="connect">Connect</button>
+  </div>
+  <script src="serial-link.js"></script>
+  <script>
+    // MeArm's own page goes in a frame. It gets loaded again whenever you choose a different app, and this page keeps the
+    // USB connection open while that happens. An Uno restarts whenever it gets connected to, which makes the arm jump.
+    var link = window.mearmLink = new SerialLink(navigator.serial);
+    var bar = document.getElementById('bar'), button = document.getElementById('connect'), text = document.getElementById('status');
+
+    var showState = function(){
+      var supported = !!navigator.serial;
+      text.textContent = !supported ? 'This browser can\'t connect to MeArm over USB. Please use Chrome or Edge on a computer.' :
+        link.state === 'opening' ? 'Connecting to MeArm…' :
+        link.error || 'Plug MeArm into this computer with a USB cable, then connect to it.';
+      button.hidden = !supported || link.state === 'opening';
+      bar.hidden = link.state === 'open';
+    };
+    link.addEventListener('statechange', showState);
+    button.addEventListener('click', function(){ link.choosePort(); });
+    showState();
+
+    // Keep the app's name in the address, so that it's still there after reloading
+    var frame = document.createElement('iframe');
+    frame.title = 'MeArm';
+    frame.allow = 'fullscreen; camera; microphone; geolocation; clipboard-read; clipboard-write';
+    frame.src = 'app.html' + window.location.search;
+    frame.addEventListener('load', function(){
+      history.replaceState(null, '', window.location.pathname + frame.contentWindow.location.search);
+    });
+    document.body.appendChild(frame);
+
+    link.reconnect();
+  </script>
+</body>
+</html>

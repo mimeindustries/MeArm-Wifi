@@ -1,6 +1,7 @@
 #ifndef MeArmServo_h
 #define MeArmServo_h
 
+#include <Arduino.h>
 #include <Servo.h>
 
 // Pulse range for 0..180 degrees. ESP8266 core 3.x defaults attach(pin) to
@@ -113,7 +114,8 @@ class MeArmServo{
     bool _attached;
     unsigned long lastActive;
     unsigned long idleTimeout;
-    void wake();
+    void startPulses(int pulse);
+    void stopPulses();
     float clampAngle(float);
     void writeAngle(float);
     void setCurrentAngle(float);

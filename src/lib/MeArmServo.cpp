@@ -189,6 +189,33 @@ float MeArmServo::getUsPerDegree(){
   return reversed ? -_usPerDegree : _usPerDegree;
 }
 
+void MeArmServo::startPulses(int pulse){
+#if defined(ESP8266) || defined(ESP32) || defined(ARDUINO_ARCH_RP2040)
+  _servo.attach(_pin, _minUs, _maxUs, pulse);
+#else
+  // Arduino's own Servo library remembers the pulse width, so set it first
+  _servo.writeMicroseconds(pulse);
+  _servo.attach(_pin, _minUs, _maxUs);
+#endif
+  _attached = true;
+}
+
+void MeArmServo::stopPulses(){
+#ifdef ARDUINO_ARCH_AVR
+  // Detaching in the middle of a pulse would leave the pin on, so leave it
+  // until the next time round the loop
+  noInterrupts();
+  if(!digitalRead(_pin)){
+    _servo.detach();
+    _attached = false;
+  }
+  interrupts();
+#else
+  _servo.detach();
+  _attached = false;
+#endif
+}
+
 // Write as microseconds rather than whole degrees so the slow ends of an
 // S-curve move in small steps instead of visible 1 degree jumps.
 void MeArmServo::writeAngle(float angle){
@@ -197,8 +224,7 @@ void MeArmServo::writeAngle(float angle){
   lastActive = millis();
   if(!_attached){
     // Timed out: start the pulses again, straight at the new position
-    _servo.attach(_pin, _minUs, _maxUs, pulse);
-    _attached = true;
+    startPulses(pulse);
     lastPulse = pulse;
     return;
   }
@@ -277,8 +303,7 @@ void MeArmServo::update(){
     // Idle timeout: stop pulsing a servo that hasn't been moved for a while.
     // Note detach() blocks for one 20ms servo frame on ESP8266.
     if(_attached && idleTimeout && _pin >= 0 && millis() - lastActive >= idleTimeout){
-      _servo.detach();
-      _attached = false;
+      stopPulses();
     }
     return;
   }

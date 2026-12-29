@@ -1,7 +1,10 @@
 #ifndef __MeArm_Marceau_h__
 #define __MeArm_Marceau_h__
 
-#include "lib/MeArmServo.h"
+#include "lib/MeArmJoints.h"
+#ifndef MEARM_WIFI
+  #error "This board doesn't have WiFi, so use MeArm-Serial.h (File > Examples > MeArm > MeArm-Serial) instead"
+#endif
 #include "lib/pcf8591.h"
 #include "lib/Discovery.h"
 #include <Marceau.h>   // includes the board's WiFi library
@@ -11,48 +14,7 @@
 #endif
 
 // Supported boards: the MeArm WiFi board (ESP8266), and the Raspberry Pi
-// Pico W / Pico 2 W (arduino-pico core). The servo pins are GPIO numbers.
-#ifdef ARDUINO_ARCH_RP2040
-  #define MEARM_DEFAULT_BASE_PIN 6
-  #define MEARM_DEFAULT_LEFT_PIN 7
-  #define MEARM_DEFAULT_RIGHT_PIN 8
-  #define MEARM_DEFAULT_GRIP_PIN 9
-#else
-  #define MEARM_DEFAULT_BASE_PIN 16
-  #define MEARM_DEFAULT_RIGHT_PIN 12
-  #define MEARM_DEFAULT_LEFT_PIN 14
-  #define MEARM_DEFAULT_GRIP_PIN 13
-#endif
-
-// The joystick ADC (PCF8591) is on I2C.
-#ifdef ARDUINO_ARCH_RP2040
-  // Pico MeArm: SDA on GP10, SCL on GP11 (the Pico's I2C1 block, i.e. Wire1;
-  // pcf8591.cpp picks the bus from the pins)
-  #define I2C_DATA 10u
-  #define I2C_CLOCK 11u
-#else
-  #define I2C_DATA 0u
-  #define I2C_CLOCK 2u
-#endif
-#define PCF8591_ADDRESS B1001000
-
-#define JOYSTICK_THRESHOLD 0.3f
-
-#define BASE_SERVO 0
-#define RIGHT_SERVO 1
-#define GRIP_SERVO 2
-#define LEFT_SERVO 3
-
-#define VERSION "2.2.0"
-
-// Joint limits and calibration saved in Marceau's device settings area. Raise
-// the version if the layout of MeArmSavedSettings changes.
-// The joints are in the order base, right, left, grip.
-#define MEARM_SETTINGS_VERSION 2
-struct MeArmSavedSettings {
-  float limits[4][2];        // {min, max}. NAN is the end of the joint's travel
-  float calibration[4][2];   // {zeroUs, usPerDegree}. NAN if it isn't calibrated
-};
+// Pico W / Pico 2 W (arduino-pico core). The pins are in lib/MeArmBoard.h.
 // Before 2.2.0 there were only limits
 #define MEARM_LIMITS_VERSION 1
 struct MeArmSavedLimits {
@@ -83,20 +45,14 @@ static void _updateFirmware(ArduinoJson::JsonObject &inJson, ArduinoJson::JsonOb
 static void _updateUI(ArduinoJson::JsonObject &inJson, ArduinoJson::JsonObject &outJson);
 #endif //ESP8266
 
-class MeArm {
+class MeArm : public MeArmJoints {
   public:
     MeArm();
     void begin();
     void loop();
-    void setServoPins(uint8_t, uint8_t, uint8_t, uint8_t);
     static MeArm getMeArmInstance();
-    MeArmServo base;
-    MeArmServo right;
-    MeArmServo left;
-    MeArmServo grip;
     void getServoState(ArduinoJson::JsonObject &input, ArduinoJson::JsonObject &output);
     static MeArm * mainInstance;
-    void smoothMoveJointsTo(float base, float right, float left, float grip, unsigned long durationMs = 0);
     void stop();
     void pause();           // hold the arm part way through a move, until resume() or stop()
     void resume();
@@ -115,18 +71,12 @@ class MeArm {
     boolean _updateUIflag = false;
   private:
     long adcNextSample = 0;
-    int basePin;
-    int rightPin;
-    int leftPin;
-    int gripPin;
     long nextDiscovery = 0;
     bool paused = false;
     bool pausedFromBrowser = false;
     void checkPause();
     void joystickControl();
     void checkDone();
-    void setupServos();
-    void moveServoByPercent(uint8_t servo, float percent);
     void generateAPName(char * name);
     void sendDiscovery();
 };
