@@ -6,22 +6,40 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <link rel="icon" href="favicon.ico">
   <style>
+    /* The same look as MeArm's own page, which is where the font and the colours come from */
+    @font-face{font-family:Roboto; font-weight:400 700; font-display:swap; src:url(a/roboto.woff2) format('woff2')}
     html, body{height:100%; margin:0}
-    body{display:flex; flex-direction:column; font:16px/1.4 sans-serif; color:#082D68}
+    body{display:flex; flex-direction:column; font:18px/1.45 Roboto, Arial, sans-serif; color:#1b365d}
     iframe{flex:1; border:0; width:100%; min-height:0}
-    #bar{display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; padding:10px 16px; background:#e6edf8}
-    #bar[hidden]{display:none}
-    #status{margin:0; flex:1 1 280px}
-    #bar button{font:inherit; font-weight:bold; padding:8px 18px; border:0; border-radius:4px; background:#082D68; color:#fff; cursor:pointer}
-    #bar button:hover{background:#0d439b}
-    #bar button:focus-visible{outline:3px solid #f39200; outline-offset:2px}
-    #bar button[hidden]{display:none}
+    #bar{position:fixed; inset:0; z-index:1; display:flex; padding:16px; background:rgba(18,38,63,.55); overflow:auto; animation:show .2s .3s backwards}
+    #bar[hidden], #bar button[hidden]{display:none}
+    @keyframes show{from{opacity:0}}
+    #box{box-sizing:border-box; width:100%; max-width:560px; margin:auto; padding:30px; border-radius:20px; background:#fff; box-shadow:0 14px 34px rgba(18,38,63,.4)}
+    h1{margin:0; font-size:28px; line-height:1.2}
+    p{margin:16px 0 20px}
+    #boards{margin:18px 0 0; font-size:16px; color:#4a5f7d}
+    button{min-height:44px; padding:0 20px; margin-right:8px; border:2px solid #1b365d; border-radius:12px; background:#fff; color:#1b365d; font:bold 17px Roboto, Arial, sans-serif; cursor:pointer}
+    button:hover{background:#edf4fa}
+    #connect{background:#d9f21b; border-color:#d9f21b}
+    #connect:hover{background:#c2d916; border-color:#c2d916}
+    button:focus-visible{outline:3px solid #2f63d8; outline-offset:2px}
+    /* After choosing not to connect yet, it's a line at the top */
+    #bar.small{position:static; padding:8px 16px; background:#edf4fa; animation:none}
+    #bar.small #box{display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; max-width:none; padding:0; background:none; box-shadow:none}
+    #bar.small h1, #bar.small #boards, #bar.small #later{display:none}
+    #bar.small p{margin:0; flex:1 1 280px; font-size:16px}
+    #bar.small button{margin:0}
   </style>
 </head>
 <body>
   <div id="bar">
-    <p id="status" role="status"></p>
-    <button id="connect">Connect</button>
+    <div id="box" role="dialog" aria-labelledby="title">
+      <h1 id="title">Connect over USB</h1>
+      <p id="status" role="status"></p>
+      <button id="connect">Connect</button>
+      <button id="later">Not now</button>
+      <p id="boards">For Arduino Uno and Raspberry Pi Pico. Use Chrome or Edge on a computer.</p>
+    </div>
   </div>
   <script src="serial-link.js?v=73e49296"></script>
   <script>
@@ -29,6 +47,7 @@
     // USB connection open while that happens. An Uno restarts whenever it gets connected to, which makes the arm jump.
     var link = window.mearmLink = new SerialLink(navigator.serial);
     var bar = document.getElementById('bar'), button = document.getElementById('connect'), text = document.getElementById('status');
+    var frame = document.createElement('iframe');
 
     var showState = function(){
       var supported = !!navigator.serial;
@@ -37,13 +56,21 @@
         link.error || 'Plug MeArm into this computer with a USB cable, then connect to it.';
       button.hidden = !supported || link.state === 'opening';
       bar.hidden = link.state === 'open';
+      // Ask again if it gets disconnected later
+      if(bar.hidden) bar.classList.remove('small');
+      // Nothing behind the message can be used
+      frame.inert = !bar.hidden && !bar.classList.contains('small');
     };
     link.addEventListener('statechange', showState);
     button.addEventListener('click', function(){ link.choosePort(); });
+    // Programs can be written without MeArm
+    document.getElementById('later').addEventListener('click', function(){
+      bar.classList.add('small');
+      showState();
+    });
     showState();
 
     // Keep the app's name in the address, so that it's still there after reloading
-    var frame = document.createElement('iframe');
     frame.title = 'MeArm';
     frame.allow = 'fullscreen; camera; microphone; geolocation; clipboard-read; clipboard-write';
     frame.src = 'app.html' + window.location.search;
